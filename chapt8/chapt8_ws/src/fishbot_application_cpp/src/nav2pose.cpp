@@ -1,66 +1,109 @@
+// ============================================
+// 文件名：nav2pose.cpp（chapt8 版本）
+// 功能：演示 ROS2 Action 通信 —— 导航动作客户端
+// 向 Nav2 导航栈发送 NavigateToPose 目标，让机器人导航到指定位置
+// 涉及知识点：rclcpp_action::Client、Action 回调（目标响应/反馈/结果）
+// ============================================
+
+// 【语法：#include <memory>】
+// 引入 C++ 智能指针库
 #include <memory>
 
-#include "nav2_msgs/action/navigate_to_pose.hpp"  // 导入导航动作消息的头文件
-#include "rclcpp/rclcpp.hpp"  // 导入ROS 2的C++客户端库
-#include "rclcpp_action/rclcpp_action.hpp"  // 导入ROS 2的C++ Action客户端库
+// 【语法：#include "nav2_msgs/action/navigate_to_pose.hpp"】
+// 导入导航动作消息的头文件
+// NavigateToPose 动作包含：
+//   - Goal：目标位姿（pose）
+//   - Result：执行结果
+//   - Feedback：执行反馈（如剩余距离）
+#include "nav2_msgs/action/navigate_to_pose.hpp"
 
-using NavigationAction = nav2_msgs::action::NavigateToPose;  // 定义导航动作类型为NavigateToPose
+// 【语法：#include "rclcpp/rclcpp.hpp"】
+// 导入 ROS 2 的 C++ 客户端库
+#include "rclcpp/rclcpp.hpp"
 
+// 【语法：#include "rclcpp_action/rclcpp_action.hpp"】
+// 导入 ROS 2 的 C++ Action 客户端库
+// Action 是 ROS2 的第三种通信方式（除 Topic 和 Service 外）
+// 特点：支持长时间运行的任务，可以获取中间反馈，可以取消任务
+#include "rclcpp_action/rclcpp_action.hpp"
+
+// 【语法：using 别名 —— 简化类型名称】
+using NavigationAction = nav2_msgs::action::NavigateToPose;
+
+// ==========================================
+// 【语法：class NavToPoseClient : public rclcpp::Node】
+// NavToPoseClient 类：导航动作客户端
+// ==========================================
 class NavToPoseClient : public rclcpp::Node {
  public:
-  using NavigationActionClient = rclcpp_action::Client<NavigationAction>;  // 定义导航动作客户端类型
+  // 【语法：using 类型别名 —— 在类内定义类型别名】
+  using NavigationActionClient = rclcpp_action::Client<NavigationAction>;
   using NavigationActionGoalHandle =
-      rclcpp_action::ClientGoalHandle<NavigationAction>;  // 定义导航动作目标句柄类型
+      rclcpp_action::ClientGoalHandle<NavigationAction>;
 
   NavToPoseClient() : Node("nav_to_pose_client") {
-    // 创建导航动作客户端
+    // 【语法：rclcpp_action::create_client<ActionType>(node, action_name)】
+    // 创建 Action 客户端
     action_client_ = rclcpp_action::create_client<NavigationAction>(
         this, "navigate_to_pose");
   }
 
+  // ==========================================
+  // sendGoal：发送导航目标
+  // ==========================================
   void sendGoal() {
-    // 等待导航动作服务器上线，等待时间为5秒
+    // 等待 Action 服务端上线
     while (!action_client_->wait_for_action_server(std::chrono::seconds(5))) {
       RCLCPP_INFO(get_logger(), "等待Action服务上线。");
     }
+
     // 设置导航目标点
     auto goal_msg = NavigationAction::Goal();
-    goal_msg.pose.header.frame_id = "map";  // 设置目标点的坐标系为地图坐标系
-    goal_msg.pose.pose.position.x = 2.0f;  // 设置目标点的x坐标为2.0
-    goal_msg.pose.pose.position.y = 2.0f;  // 设置目标点的y坐标为2.0
+    goal_msg.pose.header.frame_id = "map";  // 目标点的坐标系为地图坐标系
+    goal_msg.pose.pose.position.x = 2.0f;   // 目标点的x坐标
+    goal_msg.pose.pose.position.y = 2.0f;   // 目标点的y坐标
 
+    // 【语法：SendGoalOptions —— Action 请求选项】
+    // 包含三个回调函数
     auto send_goal_options =
         rclcpp_action::Client<NavigationAction>::SendGoalOptions();
-    // 设置请求目标结果回调函数
+
+    // 【目标响应回调】服务端决定是否接受目标时触发
     send_goal_options.goal_response_callback =
         [this](NavigationActionGoalHandle::SharedPtr goal_handle) {
           if (goal_handle) {
             RCLCPP_INFO(get_logger(), "目标点已被服务器接收");
           }
         };
-    // 设置移动过程反馈回调函数
+
+    // 【执行反馈回调】导航过程中周期性触发
     send_goal_options.feedback_callback =
         [this](
             NavigationActionGoalHandle::SharedPtr goal_handle,
             const std::shared_ptr<const NavigationAction::Feedback> feedback) {
-          (void)goal_handle;  // 假装调用，避免 warning: unused
+          (void)goal_handle;  // 避免 warning: unused
           RCLCPP_INFO(this->get_logger(), "反馈剩余距离:%f",
                       feedback->distance_remaining);
         };
-    // 设置执行结果回调函数
+
+    // 【执行结果回调】导航任务完成时触发
     send_goal_options.result_callback =
         [this](const NavigationActionGoalHandle::WrappedResult& result) {
           if (result.code == rclcpp_action::ResultCode::SUCCEEDED) {
             RCLCPP_INFO(this->get_logger(), "处理成功！");
           }
         };
-    // 发送导航目标点
+
+    // 异步发送导航目标
     action_client_->async_send_goal(goal_msg, send_goal_options);
   }
 
   NavigationActionClient::SharedPtr action_client_;
 };
 
+// ==========================================
+// main 函数
+// ==========================================
 int main(int argc, char** argv) {
   rclcpp::init(argc, argv);
   auto node = std::make_shared<NavToPoseClient>();
